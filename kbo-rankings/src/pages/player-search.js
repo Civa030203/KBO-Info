@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 // 1. teamData.js 파일 임포트
 import { teamData } from "./src/teamData";
 import { API_BASE_URL } from "../config/api";
+import PlayerTradeView from "../components/PlayerTradeView";
 
 // 연도 목록 생성 (1982년부터 현재 연도까지)
 const currentYear = new Date().getFullYear();
@@ -11,30 +12,35 @@ const YEARS = Array.from({ length: currentYear - 2008 + 1 }, (_, i) => currentYe
 const LIMIT_OPTIONS = [30, 50, 100, 300];
 const PAGE_SIZE = 50;
 
-// 타자 및 투수 부문별 메타데이터 정의
-const HITTER_CATEGORIES = [
-    { key: "hitterHra", label: "타율", unit: "", isDecimal: true, digits: 3 },
-    { key: "hitterHr", label: "홈런", unit: "개", isDecimal: false },
-    { key: "hitterRbi", label: "타점", unit: "점", isDecimal: false },
-    { key: "hitterOps", label: "OPS", unit: "", isDecimal: true, digits: 3 },
-    { key: "hitterSb", label: "도루", unit: "개", isDecimal: false },
-    { key: "hitterWar", label: "WAR", unit: "", isDecimal: true, digits: 2 },
+// 타자 및 투수 표 열 메타데이터 정의 (열 클릭 정렬용)
+const HITTER_COLUMNS = [
+    { key: "hitterHra", label: "타율", defaultDir: "desc", isDecimal: true, digits: 3 },
+    { key: "hitterGameCount", label: "경기", defaultDir: "desc", isDecimal: false },
+    { key: "hitterHit", label: "안타", defaultDir: "desc", isDecimal: false },
+    { key: "hitterHr", label: "홈런", defaultDir: "desc", isDecimal: false },
+    { key: "hitterRbi", label: "타점", defaultDir: "desc", isDecimal: false },
+    { key: "hitterOps", label: "OPS", defaultDir: "desc", isDecimal: true, digits: 3 },
+    { key: "hitterSb", label: "도루", defaultDir: "desc", isDecimal: false },
+    { key: "hitterWar", label: "WAR", defaultDir: "desc", isDecimal: true, digits: 2 },
 ];
 
-const PITCHER_CATEGORIES = [
-    { key: "pitcherEra", label: "평균자책점", unit: "", isDecimal: true, digits: 2 },
-    { key: "pitcherWin", label: "다승", unit: "승", isDecimal: false },
-    { key: "pitcherKk", label: "탈삼진", unit: "개", isDecimal: false },
-    { key: "pitcherSave", label: "세이브", unit: "세이브", isDecimal: false },
-    { key: "pitcherHold", label: "홀드", unit: "홀드", isDecimal: false },
-    { key: "pitcherWhip", label: "WHIP", unit: "", isDecimal: true, digits: 2 },
-    { key: "pitcherWar", label: "WAR", unit: "", isDecimal: true, digits: 2 },
+const PITCHER_COLUMNS = [
+    { key: "pitcherEra", label: "ERA", title: "평균자책점", defaultDir: "asc", isDecimal: true, digits: 2 },
+    { key: "pitcherGameCount", label: "경기", defaultDir: "desc", isDecimal: false },
+    { key: "pitcherInning", label: "이닝", defaultDir: "desc", isRawString: true },
+    { key: "pitcherWin", label: "승/패", title: "다승 기준 정렬", defaultDir: "desc", isWinLoss: true },
+    { key: "pitcherSave", label: "세이브", defaultDir: "desc", isDecimal: false },
+    { key: "pitcherHold", label: "홀드", defaultDir: "desc", isDecimal: false },
+    { key: "pitcherKk", label: "탈삼진", defaultDir: "desc", isDecimal: false },
+    { key: "pitcherWhip", label: "WHIP", defaultDir: "asc", isDecimal: true, digits: 2 },
+    { key: "pitcherWar", label: "WAR", defaultDir: "desc", isDecimal: true, digits: 2 },
 ];
 
 // 비율 스탯 (규정 타석 / 규정 이닝 진입 여부 구분이 필요한 부문)
 const RATIO_STATS = ["hitterHra", "hitterOps", "pitcherEra", "pitcherWhip"];
 
 export default function PlayerSearch() {
+    const [activeView, setActiveView] = useState("SEARCH"); // "SEARCH" | "TRADE"
     const [query, setQuery] = useState("");
     const [data, setData] = useState([]);
     const [hasSearched, setHasSearched] = useState(false);
@@ -50,17 +56,25 @@ export default function PlayerSearch() {
     const [isRankingLoading, setIsRankingLoading] = useState(true);
     const [rankingType, setRankingType] = useState("HITTER"); // "HITTER" | "PITCHER"
     const [selectedStat, setSelectedStat] = useState("hitterHra");
+    const [sortDirection, setSortDirection] = useState("desc"); // "desc" | "asc"
+    const [selectedTeam, setSelectedTeam] = useState("ALL");
+    const [availableTeams, setAvailableTeams] = useState([]);
 
-    // 연도, 조회 인원 수, 포지션, 세부 스탯 변경 시 순위 데이터 조회
+    // 연도, 조회 인원 수, 포지션, 정렬 기준/방향, 팀 필터 변경 시 순위 데이터 조회
     useEffect(() => {
         setIsRankingLoading(true);
-        const apiUrl = `${API_BASE_URL}/api/playerRankings?season=${selectedYear}&limit=${selectedLimit}&playerType=${rankingType}&stat=${selectedStat}`;
+        const apiUrl = `${API_BASE_URL}/api/playerRankings?season=${selectedYear}&limit=${selectedLimit}&playerType=${rankingType}&stat=${selectedStat}&direction=${sortDirection}&team=${encodeURIComponent(selectedTeam)}`;
         axios
             .get(apiUrl)
             .then((res) => {
                 if (res.data?.result) {
                     const list = res.data.result.players || res.data.result.topPlayers || [];
+                    const teams = res.data.result.teams || [];
                     setRankingPlayers(list);
+                    setAvailableTeams(teams);
+                    if (selectedTeam !== "ALL" && teams.length > 0 && !teams.includes(selectedTeam)) {
+                        setSelectedTeam("ALL");
+                    }
                 } else {
                     setRankingPlayers([]);
                 }
@@ -72,22 +86,35 @@ export default function PlayerSearch() {
             .finally(() => {
                 setIsRankingLoading(false);
             });
-    }, [selectedYear, selectedLimit, rankingType, selectedStat]);
+    }, [selectedYear, selectedLimit, rankingType, selectedStat, sortDirection, selectedTeam]);
 
-    // 타자/투수 탭 변경 시 기본 스탯 선택 및 페이지 초기화
+    // 타자/투수 탭 변경 시 기본 스탯/정렬 방향 선택 및 페이지 초기화
     const handleRankingTypeChange = (type) => {
         setRankingType(type);
         setCurrentPage(1);
         if (type === "HITTER") {
             setSelectedStat("hitterHra");
+            setSortDirection("desc");
         } else {
             setSelectedStat("pitcherEra");
+            setSortDirection("asc");
         }
     };
 
-    // 세부 부문 변경 시 페이지 1로 리셋
-    const handleStatChange = (statKey) => {
-        setSelectedStat(statKey);
+    // 테이블 열 헤더 클릭 시 정렬 기준 및 오름차순/내림차순 토글
+    const handleColumnSort = (col) => {
+        if (selectedStat === col.key) {
+            setSortDirection((prev) => (prev === "desc" ? "asc" : "desc"));
+        } else {
+            setSelectedStat(col.key);
+            setSortDirection(col.defaultDir);
+        }
+        setCurrentPage(1);
+    };
+
+    // 팀 필터 변경 핸들러
+    const handleTeamChange = (team) => {
+        setSelectedTeam(team);
         setCurrentPage(1);
     };
 
@@ -210,24 +237,24 @@ export default function PlayerSearch() {
         return rankingPlayers;
     };
 
-    // 주요 지표 수치 포맷터
-    const formatStatValue = (val, statKey) => {
+    // 열 별 기록 수치 포맷터
+    const formatColumnValue = (player, col) => {
+        if (col.isWinLoss) {
+            return `${player.pitcherWin ?? 0}승 ${player.pitcherLose ?? 0}패`;
+        }
+        const val = player[col.key];
         if (val === undefined || val === null || val === "") return "-";
+        if (col.isRawString) return val;
         const num = Number(val);
         if (isNaN(num)) return val;
-
-        const allCats = [...HITTER_CATEGORIES, ...PITCHER_CATEGORIES];
-        const config = allCats.find((c) => c.key === statKey);
-
-        if (config?.isDecimal) {
-            return num.toFixed(config.digits);
+        if (col.isDecimal) {
+            return num.toFixed(col.digits);
         }
-        return config?.unit ? `${num}${config.unit}` : `${num}`;
+        return `${num}`;
     };
 
     const currentRankingList = getCurrentRankingList();
-    const activeCategories = rankingType === "HITTER" ? HITTER_CATEGORIES : PITCHER_CATEGORIES;
-    const currentCategoryInfo = activeCategories.find((c) => c.key === selectedStat);
+    const activeColumns = rankingType === "HITTER" ? HITTER_COLUMNS : PITCHER_COLUMNS;
 
     // 비율 스탯일 경우 첫 번째 규정 미달(ranking === null) 선수 인덱스 계산
     const isRatioStat = RATIO_STATS.includes(selectedStat);
@@ -244,18 +271,50 @@ export default function PlayerSearch() {
     return (
         <div className="flex-1 text-gray-100 pb-16">
             {/* 상단 네비게이션 */}
-            <div className="max-w-6xl mx-auto px-4 pt-6 flex items-center justify-between">
-                <Link
-                    to="/"
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600/90 text-white rounded-xl shadow-lg hover:bg-blue-500 transition duration-200 font-medium text-sm border border-blue-400/20"
-                >
-                    <span>⬅</span> 메인 화면으로
-                </Link>
+            <div className="max-w-6xl mx-auto px-4 pt-6 flex items-center justify-between flex-wrap gap-3">
+                <div className="flex items-center gap-2.5 flex-wrap">
+                    <Link
+                        to="/"
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600/90 text-white rounded-xl shadow-lg hover:bg-blue-500 transition duration-200 font-medium text-sm border border-blue-400/20"
+                    >
+                        <span>⬅</span> 메인 화면으로
+                    </Link>
+
+                    {/* 선수 검색 / 선수 거래 현황 전환 버튼 */}
+                    <div className="inline-flex items-center p-1 bg-gray-900/90 border border-gray-700/80 rounded-xl shadow-lg">
+                        <button
+                            type="button"
+                            onClick={() => setActiveView("SEARCH")}
+                            className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold transition duration-200 ${
+                                activeView === "SEARCH"
+                                    ? "bg-blue-600 text-white shadow"
+                                    : "text-gray-400 hover:text-white hover:bg-gray-800/70"
+                            }`}
+                        >
+                            선수 검색
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveView("TRADE")}
+                            className={`px-3.5 py-1.5 rounded-lg text-sm font-semibold transition duration-200 ${
+                                activeView === "TRADE"
+                                    ? "bg-blue-600 text-white shadow"
+                                    : "text-gray-400 hover:text-white hover:bg-gray-800/70"
+                            }`}
+                        >
+                            선수 거래 현황
+                        </button>
+                    </div>
+                </div>
                 <div className="text-xs text-gray-400 font-medium">
-                    KBO 리그 실시간 선수 정보
+                    {activeView === "SEARCH" ? "KBO 리그 실시간 선수 정보" : "KBO 리그 선수 이동 현황"}
                 </div>
             </div>
 
+            {activeView === "TRADE" ? (
+                <PlayerTradeView />
+            ) : (
+            <>
             {/* 검색 헤더 영역 */}
             <div className="max-w-4xl mx-auto px-4 mt-8">
                 <div className="text-center mb-6">
@@ -450,12 +509,16 @@ export default function PlayerSearch() {
                                 </div>
 
                                 {/* 불러올 인원수 셀렉트 박스 */}
-                                <div className="flex items-center gap-1.5 bg-gray-900 border border-gray-700/80 rounded-xl px-3 py-1.5">
+                                <div
+                                    className={`flex items-center gap-1.5 bg-gray-900 border border-gray-700/80 rounded-xl px-3 py-1.5 transition ${selectedTeam !== "ALL" ? "opacity-50" : ""}`}
+                                    title={selectedTeam !== "ALL" ? "팀 필터 선택 시 해당 팀 전체 선수를 표시합니다" : ""}
+                                >
                                     <span className="text-xs text-gray-400 font-medium">조회:</span>
                                     <select
                                         value={selectedLimit}
                                         onChange={handleLimitChange}
-                                        className="bg-transparent text-white font-bold text-sm outline-none cursor-pointer pr-1"
+                                        disabled={selectedTeam !== "ALL"}
+                                        className="bg-transparent text-white font-bold text-sm outline-none cursor-pointer disabled:cursor-not-allowed pr-1"
                                     >
                                         {LIMIT_OPTIONS.map((lim) => (
                                             <option key={lim} value={lim} className="bg-gray-900 text-white">
@@ -489,22 +552,53 @@ export default function PlayerSearch() {
                             </div>
                         </div>
 
-                        {/* 서브 부문 선택 뱃지 탭 */}
+                        {/* 팀별 필터 버튼 바 */}
                         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
-                            {activeCategories.map((cat) => {
-                                const isSelected = selectedStat === cat.key;
+                            <button
+                                type="button"
+                                onClick={() => handleTeamChange("ALL")}
+                                className={`px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-all duration-200 border ${selectedTeam === "ALL"
+                                    ? rankingType === "HITTER"
+                                        ? "bg-blue-600/20 text-blue-400 border-blue-500 shadow-sm"
+                                        : "bg-emerald-600/20 text-emerald-400 border-emerald-500 shadow-sm"
+                                    : "bg-gray-900/60 text-gray-400 border-gray-800 hover:border-gray-700 hover:text-gray-200"
+                                    }`}
+                            >
+                                전체
+                            </button>
+                            {availableTeams.map((teamKey) => {
+                                const isSelected = selectedTeam === teamKey;
+                                const teamStyle = teamData[teamKey] || {
+                                    mainColor: "[#1f2937]",
+                                    subColor: "[#4b5563]",
+                                };
+                                const pureMainColor = teamStyle.mainColor.replace(/[[\]]/g, "");
+                                const pureSubColor = teamStyle.subColor.replace(/[[\]]/g, "");
+                                const teamIcon = getTeamIconUrl(teamKey, selectedYear);
+
                                 return (
                                     <button
-                                        key={cat.key}
-                                        onClick={() => handleStatChange(cat.key)}
-                                        className={`px-4 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-all duration-200 border ${isSelected
-                                            ? rankingType === "HITTER"
-                                                ? "bg-blue-600/20 text-blue-400 border-blue-500 shadow-sm"
-                                                : "bg-emerald-600/20 text-emerald-400 border-emerald-500 shadow-sm"
+                                        key={teamKey}
+                                        type="button"
+                                        onClick={() => handleTeamChange(teamKey)}
+                                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-all duration-200 border ${isSelected
+                                            ? "text-white shadow-md"
                                             : "bg-gray-900/60 text-gray-400 border-gray-800 hover:border-gray-700 hover:text-gray-200"
                                             }`}
+                                        style={isSelected ? {
+                                            backgroundColor: `${pureMainColor}dd`,
+                                            borderColor: pureSubColor || "rgba(255,255,255,0.35)",
+                                        } : undefined}
                                     >
-                                        {cat.label}
+                                        {teamIcon && (
+                                            <img
+                                                src={teamIcon}
+                                                alt=""
+                                                className="w-4 h-4 object-contain"
+                                                onError={(e) => handleTeamIconError(e, teamKey)}
+                                            />
+                                        )}
+                                        <span>{teamKey}</span>
                                     </button>
                                 );
                             })}
@@ -533,37 +627,37 @@ export default function PlayerSearch() {
 
                                     {/* 가로 스크롤 테이블 (모바일 줄바꿈 방지: min-w 설정 및 whitespace-nowrap) */}
                                     <div className="overflow-x-auto">
-                                        <table className="w-full text-left border-collapse min-w-[700px]">
+                                        <table className={`w-full text-left border-collapse ${rankingType === "HITTER" ? "min-w-[860px]" : "min-w-[940px]"}`}>
                                             <thead>
                                                 <tr className="border-b border-gray-800 bg-gray-900/90 text-xs font-semibold text-gray-400 uppercase tracking-wider">
                                                     <th className="py-4 px-4 text-center w-16 whitespace-nowrap">순위</th>
                                                     <th className="py-4 px-4 min-w-[160px] whitespace-nowrap">선수</th>
-                                                    <th className="py-4 px-4 text-center min-w-[110px] whitespace-nowrap">팀</th>
-                                                    <th className="py-4 px-4 text-right min-w-[90px] whitespace-nowrap">
-                                                        <span className={`px-2 py-1 rounded font-bold ${rankingType === "HITTER"
-                                                            ? "bg-blue-500/20 text-blue-300"
-                                                            : "bg-emerald-500/20 text-emerald-300"
-                                                            }`}>
-                                                            {currentCategoryInfo?.label || "기록"}
-                                                        </span>
-                                                    </th>
-                                                    {rankingType === "HITTER" ? (
-                                                        <>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">경기</th>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">안타</th>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">홈런</th>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">타점</th>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">OPS</th>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">경기</th>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">이닝</th>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">승/패</th>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">탈삼진</th>
-                                                            <th className="py-4 px-4 text-center whitespace-nowrap">ERA</th>
-                                                        </>
-                                                    )}
+                                                    <th className="py-4 px-4 text-center min-w-[100px] whitespace-nowrap">팀</th>
+                                                    {activeColumns.map((col) => {
+                                                        const isActive = selectedStat === col.key;
+                                                        return (
+                                                            <th
+                                                                key={col.key}
+                                                                onClick={() => handleColumnSort(col)}
+                                                                title={col.title || `${col.label} 기준 정렬`}
+                                                                className="py-4 px-3 text-center whitespace-nowrap cursor-pointer select-none group/th hover:text-white transition"
+                                                            >
+                                                                <span
+                                                                    className={`inline-flex items-center justify-center gap-1 px-2 py-1 rounded font-bold transition ${isActive
+                                                                        ? rankingType === "HITTER"
+                                                                            ? "bg-blue-500/20 text-blue-300"
+                                                                            : "bg-emerald-500/20 text-emerald-300"
+                                                                        : "group-hover/th:bg-gray-800/80"
+                                                                        }`}
+                                                                >
+                                                                    <span>{col.label}</span>
+                                                                    <span className={`text-[10px] leading-none ${isActive ? "opacity-100" : "opacity-30 group-hover/th:opacity-80"}`}>
+                                                                        {isActive ? (sortDirection === "desc" ? "▼" : "▲") : "⇅"}
+                                                                    </span>
+                                                                </span>
+                                                            </th>
+                                                        );
+                                                    })}
                                                     <th className="py-4 px-4 text-center w-20 whitespace-nowrap">상세</th>
                                                 </tr>
                                             </thead>
@@ -609,7 +703,6 @@ export default function PlayerSearch() {
                                                         );
                                                     }
 
-                                                    const mainStatValue = player[selectedStat];
                                                     // 2017년 이후는 선택한 연도, 2016년 이전은 2017년 고정
                                                     const profileImg = getProfileImgUrl(player.playerId, selectedYear);
 
@@ -618,7 +711,7 @@ export default function PlayerSearch() {
                                                             {/* 규정 이닝 / 규정 타석 외 경계선 표시 */}
                                                             {isFirstUnqualified && (
                                                                 <tr className="bg-gray-800/40 border-y border-gray-700/80">
-                                                                    <td colSpan={10} className="py-2.5 px-4 text-center">
+                                                                    <td colSpan={activeColumns.length + 4} className="py-2.5 px-4 text-center">
                                                                         <div className="flex items-center justify-center gap-3 text-xs font-semibold text-gray-300">
                                                                             <span className="h-px bg-gray-700/80 flex-1"></span>
                                                                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-800/90 border border-gray-700 text-gray-300 shadow-sm">
@@ -690,52 +783,23 @@ export default function PlayerSearch() {
                                                                 </span>
                                                             </td>
 
-                                                            {/* 주요 기록 수치 */}
-                                                            <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                                                <span className={`text-base font-extrabold ${rankingType === "HITTER" ? "text-blue-400" : "text-emerald-400"
-                                                                    }`}>
-                                                                    {formatStatValue(mainStatValue, selectedStat)}
-                                                                </span>
-                                                            </td>
-
-                                                            {/* 보조 기록 컬럼 */}
-                                                            {rankingType === "HITTER" ? (
-                                                                <>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.hitterGameCount ?? "-"}
+                                                            {/* 기록 컬럼 (정렬 중인 열 강조) */}
+                                                            {activeColumns.map((col) => {
+                                                                const isActive = selectedStat === col.key;
+                                                                return (
+                                                                    <td
+                                                                        key={col.key}
+                                                                        className={`py-3.5 px-3 text-center whitespace-nowrap ${isActive
+                                                                            ? rankingType === "HITTER"
+                                                                                ? "text-base font-extrabold text-blue-400"
+                                                                                : "text-base font-extrabold text-emerald-400"
+                                                                            : "text-gray-300"
+                                                                            }`}
+                                                                    >
+                                                                        {formatColumnValue(player, col)}
                                                                     </td>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.hitterHit ?? "-"}
-                                                                    </td>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.hitterHr ?? "-"}
-                                                                    </td>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.hitterRbi ?? "-"}
-                                                                    </td>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.hitterOps !== undefined ? Number(player.hitterOps).toFixed(3) : "-"}
-                                                                    </td>
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.pitcherGameCount ?? "-"}
-                                                                    </td>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.pitcherInning ?? "-"}
-                                                                    </td>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.pitcherWin ?? 0}승 {player.pitcherLose ?? 0}패
-                                                                    </td>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.pitcherKk ?? "-"}
-                                                                    </td>
-                                                                    <td className="py-3.5 px-4 text-center text-gray-300 whitespace-nowrap">
-                                                                        {player.pitcherEra !== undefined ? Number(player.pitcherEra).toFixed(2) : "-"}
-                                                                    </td>
-                                                                </>
-                                                            )}
+                                                                );
+                                                            })}
 
                                                             {/* 상세 이동 버튼 */}
                                                             <td className="py-3.5 px-4 text-center whitespace-nowrap">
@@ -802,6 +866,8 @@ export default function PlayerSearch() {
                     </div>
                 )}
             </div>
+            </>
+            )}
         </div>
     );
 }
